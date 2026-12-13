@@ -157,13 +157,13 @@ async function loadCommunityMembers(id){
  const el=$('communityMemberList');if(!el)return;
  const {data,error}=await db.from('community_members').select('user_id,joined_at').eq('community_id',id).order('joined_at',{ascending:true});
  if(error){el.textContent='Could not load members.';return}
+ const isCreator=communityRows.find(x=>x.id===id)?.created_by===currentUser.id;
+ if(!isCreator){el.textContent='You are a member of this community.';return}
  const ids=(data||[]).map(x=>x.user_id);let profiles=[];
  if(ids.length){const p=await db.from('profiles').select('id,username,display_name').in('id',ids);profiles=p.data||[]}
  const map=Object.fromEntries(profiles.map(x=>[x.id,x]));
  el.innerHTML='Members ('+ids.length+'): '+ids.map(uid=>'@'+safe(map[uid]?.username||'member')+(uid===currentUser.id?' (you)':'')).join(', ');
- if(communityRows.find(x=>x.id===id)?.created_by===currentUser.id){
-  el.innerHTML+=' <span>· Creator controls:</span> '+ids.filter(uid=>uid!==currentUser.id).map(uid=>'<button class="act" onclick="removeCommunityMember(\''+id+'\',\''+uid+'\')">Remove @'+safe(map[uid]?.username||'member')+'</button>').join('');
- }
+ el.innerHTML+=' <span>· Creator controls:</span> '+ids.filter(uid=>uid!==currentUser.id).map(uid=>'<button class="act" onclick="removeCommunityMember(\''+id+'\',\''+uid+'\')">Remove @'+safe(map[uid]?.username||'member')+'</button>').join('');
 }
 async function loadCommunityMessages(id){
  const box=$('communityMessages');if(!box||activeCommunityId!==id)return;
