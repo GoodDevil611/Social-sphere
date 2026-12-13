@@ -83,7 +83,8 @@ body{min-height:100vh;letter-spacing:.01em}
 const SUPABASE_URL='https://omqoagudywidgqfxwbly.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_o8DFj7DxZpQtiLwcqTC9aw_k2rmi39j';
 const db=window.supabase?.createClient?window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storage:window.localStorage}}):null;
-const $=id=>document.getElementById(id);let activeDMId=null,activeDMProfile=null,dmRealtime=null,dmIsBlocked=false;\nlet currentUser=null,profile=null,photoFile=null,musicFile=null,musicDuration=0,posts=[],likeCounts={},commentCounts={},likedIds=new Set(),followingIds=new Set(),commentsByPost={},savedIds=new Set(JSON.parse(localStorage.getItem('sphere_saved')||'[]')),authMode='login',signedUrls={};
+const $=id=>document.getElementById(id);let activeDMId=null,activeDMProfile=null,dmRealtime=null,dmIsBlocked=false;
+let currentUser=null,profile=null,photoFile=null,musicFile=null,musicDuration=0,posts=[],likeCounts={},commentCounts={},likedIds=new Set(),followingIds=new Set(),commentsByPost={},savedIds=new Set(JSON.parse(localStorage.getItem('sphere_saved')||'[]')),authMode='login',signedUrls={};
 function safe(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function notify(t){$('toast').innerHTML='<div class="toast">'+safe(t)+'</div>';setTimeout(()=>$('toast').innerHTML='',3000)}
 async function callUsernameAuth(body){const {data,error}=await db.functions.invoke('socialsphere-username-auth',{body});if(error){let detail=null;try{detail=await error.context?.json()}catch{}throw new Error(detail?.error||error.message||'Authentication failed.')}if(data?.error)throw new Error(data.error);return data}
