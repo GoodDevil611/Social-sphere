@@ -58,7 +58,7 @@ body{min-height:100vh;letter-spacing:.01em}
     <input id="dmMessageInput" maxlength="1000" placeholder="Write a message…" autocomplete="off" aria-label="Write a message">
     <button class="primary" type="submit">Send</button>
    </form>
-   <p class="dm-safety">Be respectful. Never share passwords, home addresses or other private information. You can block or report someone from a conversation.</p>
+   <p class="dm-safety"><b>⏳ Message expiry:</b> Every message is automatically and permanently deleted 7 days after it is sent. This helps keep SocialSphere storage manageable. You cannot recover expired messages. You can also block or report someone. Never share passwords, home addresses or other private information.</p>
   </div>
  </div>
 </section>
@@ -254,6 +254,7 @@ async function sendDM(event){
  event.preventDefault();if(!currentUser||!activeDMId||dmIsBlocked)return;
  const input=$('dmMessageInput'),content=input.value.trim();if(!content)return;
  if(content.length>1000)return notify('Messages can be up to 1,000 characters.');
+ if(!confirm('Important: Every message is permanently deleted 7 days after it is sent. Expired messages cannot be recovered. This helps manage SocialSphere storage. Send this message?'))return;
  const btn=$('dmSendForm').querySelector('button');btn.disabled=true;
  const {error}=await db.from('messages').insert({sender_id:currentUser.id,recipient_id:activeDMId,content});
  btn.disabled=false;if(error){notify(error.message.includes('row-level security')?'You can message only mutual followers, and neither person can have blocked the other.':error.message);return}
