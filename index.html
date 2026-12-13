@@ -254,7 +254,7 @@ async function sendDM(event){
  event.preventDefault();if(!currentUser||!activeDMId||dmIsBlocked)return;
  const input=$('dmMessageInput'),content=input.value.trim();if(!content)return;
  if(content.length>1000)return notify('Messages can be up to 1,000 characters.');
- if(!confirm('Important: Every message is permanently deleted 7 days after it is sent. Expired messages cannot be recovered. This helps manage SocialSphere storage. Send this message?'))return;
+ const expiryAckKey='sphere_dm_expiry_ack_'+currentUser.id;if(localStorage.getItem(expiryAckKey)!=='yes'){if(!confirm('Before you send your first message: every message is permanently deleted 7 days after it is sent. Expired messages cannot be recovered. This helps manage SocialSphere storage. Do you understand and agree to this expiry rule?'))return;localStorage.setItem(expiryAckKey,'yes')}
  const btn=$('dmSendForm').querySelector('button');btn.disabled=true;
  const {error}=await db.from('messages').insert({sender_id:currentUser.id,recipient_id:activeDMId,content});
  btn.disabled=false;if(error){notify(error.message.includes('row-level security')?'You can message only mutual followers, and neither person can have blocked the other.':error.message);return}
