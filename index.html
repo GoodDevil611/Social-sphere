@@ -49,6 +49,8 @@ body{min-height:100vh;letter-spacing:.01em}
     <button class="primary" type="submit">Find</button>
    </form>
    <div id="dmSearchResult"></div>
+   <div class="dm-inbox-head"><b>People you follow</b><button class="secondary" onclick="loadDMFollowing()">Refresh</button></div>
+   <div id="dmFollowing"><div class="empty">Loading people you follow…</div></div>
    <div class="dm-inbox-head"><b>Your conversations</b><button class="secondary" onclick="loadDMInbox()">Refresh</button></div>
    <div id="dmInbox"><div class="empty">Sign in to see your messages.</div></div>
   </aside>
@@ -89,7 +91,7 @@ let currentUser=null,profile=null,photoFile=null,musicFile=null,musicDuration=0,
 function safe(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function notify(t){$('toast').innerHTML='<div class="toast">'+safe(t)+'</div>';setTimeout(()=>$('toast').innerHTML='',3000)}
 async function callUsernameAuth(body){const {data,error}=await db.functions.invoke('socialsphere-username-auth',{body});if(error){let detail=null;try{detail=await error.context?.json()}catch{}throw new Error(detail?.error||error.message||'Authentication failed.')}if(data?.error)throw new Error(data.error);return data}
-function page(n){['home','explore','saved','profile','followers','notifications','messages','communities'].forEach(x=>$(x).classList.toggle('hidden',x!==n));document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===n));document.querySelectorAll('.mobile button').forEach((b,i)=>b.classList.toggle('active',['home','explore','communities','home','saved','profile','notifications'][i]===n));if(n==='followers'&&currentUser)loadFollowers();if(n==='notifications'&&currentUser)loadNotifications();if(n==='communities'&&currentUser)loadCommunities();if(n==='messages'&&currentUser){loadDMInbox();subscribeDMRealtime()}}
+function page(n){['home','explore','saved','profile','followers','notifications','messages','communities'].forEach(x=>$(x).classList.toggle('hidden',x!==n));document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===n));document.querySelectorAll('.mobile button').forEach((b,i)=>b.classList.toggle('active',['home','explore','communities','home','saved','profile','notifications'][i]===n));if(n==='followers'&&currentUser)loadFollowers();if(n==='notifications'&&currentUser)loadNotifications();if(n==='communities'&&currentUser)loadCommunities();if(n==='messages'&&currentUser){loadDMInbox();loadDMFollowing();subscribeDMRealtime()}}
 function getRememberedAccounts(){try{const value=JSON.parse(localStorage.getItem('sphere_accounts')||'[]');return Array.isArray(value)?value.filter(x=>typeof x==='string').slice(0,8):[]}catch{return []}}
 function rememberAccount(username){const name=String(username||'').trim().toLowerCase();if(!/^[a-z0-9_]{3,24}$/.test(name))return;const list=[name,...getRememberedAccounts().filter(x=>x!==name)].slice(0,8);localStorage.setItem('sphere_accounts',JSON.stringify(list));renderAccountChoices()}
 function renderAccountChoices(){const list=getRememberedAccounts();const html=list.map(name=>'<button class="account-choice" onclick="chooseRememberedAccount(&quot;'+safe(name)+'&quot;)"><span><b>@'+safe(name)+'</b><small>Saved on this device</small></span><span>Sign in →</span></button>').join('');const recent=$('rememberedAccounts');if(recent)recent.innerHTML=list.length?'<small>Recently used accounts</small>'+html:'';const panel=$('accountSwitcherList');if(panel)panel.innerHTML=html||'<small>No saved accounts on this device yet.</small>'}
@@ -244,6 +246,23 @@ async function loadDMInbox(){
  if(peopleError){box.innerHTML='<div class="empty">'+safe(peopleError.message)+'</div>';return}
  const byId=Object.fromEntries((people||[]).map(p=>[p.id,p]));
  box.innerHTML=ids.map(id=>{const m=latest.get(id),p=byId[id];if(!p)return '';const unread=(data||[]).filter(x=>x.sender_id===id&&x.recipient_id===currentUser.id&&!x.read_at).length;return '<button class="dm-inbox-item '+(activeDMId===id?'active':'')+'" onclick="openDM(\''+id+'\')"><span><b>'+safe(dmName(p))+'</b><small>@'+safe(p.username||'member')+' · '+safe(m.content.slice(0,55))+'</small></span><small>'+safe(dmTime(m.created_at))+(unread?' · '+unread+' new':'')+'</small></button>'}).join('')||'<div class="empty">No conversations yet.</div>';
+}
+async function loadDMFollowing(){
+ if(!currentUser)return;
+ const box=$('dmFollowing');if(!box)return;
+ box.innerHTML='<div class="empty">Loading people you follow…</div>';
+ const {data:edges,error}=await db.from('follows').select('following_id').eq('follower_id',currentUser.id).order('created_at',{ascending:false}).limit(100);
+ if(error){box.innerHTML='<div class="empty">'+safe(error.message)+'</div>';return}
+ const ids=[...new Set((edges||[]).map(x=>x.following_id).filter(Boolean))];
+ if(!ids.length){box.innerHTML='<div class="empty">You are not following anyone yet.</div>';return}
+ const [{data:people,error:pe},{data:mutualRows,error:me}]=await Promise.all([
+  db.from('profiles').select('id,username,display_name').in('id',ids),
+  db.from('follows').select('follower_id').eq('following_id',currentUser.id).in('follower_id',ids)
+ ]);
+ if(pe||me){box.innerHTML='<div class="empty">'+safe((pe||me).message)+'</div>';return}
+ const byId=new Map((people||[]).map(p=>[p.id,p]));
+ const mutual=new Set((mutualRows||[]).map(x=>x.follower_id));
+ box.innerHTML=ids.map(id=>{const p=byId.get(id);if(!p)return '';const canChat=mutual.has(id);return '<div class="dm-inbox-item"><span><b>'+safe(dmName(p))+'</b><small>@'+safe(p.username||'member')+'</small></span>'+(canChat?'<button class="primary" onclick="openDM(\''+id+'\')">Chat</button>':'<small class="muted">Not mutual yet</small>')+'</div>'}).join('')||'<div class="empty">No profiles to show.</div>';
 }
 async function searchDMUser(event){
  event.preventDefault();if(!currentUser)return notify('Sign in first.');
