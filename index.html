@@ -136,7 +136,7 @@ async function toggleFollowFromFollowers(id){await toggleFollow(id);if(currentUs
 async function loadProfileCounts(){if(!currentUser)return;const [a,b]=await Promise.all([db.from('follows').select('*',{count:'exact',head:true}).eq('following_id',currentUser.id),db.from('follows').select('*',{count:'exact',head:true}).eq('follower_id',currentUser.id)]);$('followersCount').textContent=a.count??0;$('followingCount').textContent=b.count??0}
 async function saveProfile(){if(!currentUser)return notify('Sign in first.');const username=$('editUsername').value.trim().toLowerCase(),display_name=$('editDisplayName').value.trim(),bio=$('editBio').value.trim(),website=$('editWebsite').value.trim();if(!/^[a-z0-9_]{3,24}$/.test(username))return notify('Username must be 3–24 letters, numbers or underscores.');const {data:duplicate,error:duplicateError}=await db.from('profiles').select('id').eq('username',username).neq('id',currentUser.id).maybeSingle();if(duplicateError)return notify(duplicateError.message);if(duplicate)return notify('That username is already taken.');if(website&&!(website.startsWith('https://')||website.startsWith('http://')))return notify('Website must start with https:// or http://');const btn=document.querySelector('.edit-profile button');btn.disabled=true;const {data,error}=await db.from('profiles').update({username,display_name:display_name||username,bio,website:website||null,updated_at:new Date().toISOString()}).eq('id',currentUser.id).select().single();btn.disabled=false;if(error)return notify(/profiles_username_lower_unique|duplicate key.*username/i.test(error.message)?'That username is already taken.':error.message);profile=data;const {error:metadataError}=await db.auth.updateUser({data:{username:data.username,display_name:data.display_name}});if(metadataError)notify('Profile saved, but account display details could not be refreshed.');$('myName').textContent=data.display_name||data.username;$('myBio').textContent=data.bio||'Welcome to my SocialSphere profile.';$('profileAvatar').textContent=(data.display_name||data.username)[0].toUpperCase();$('myWebsite').textContent=data.website||'';$('userBadge').textContent='@'+data.username;notify('Profile updated!')}
 async function loadBookmarks(){if(!currentUser)return;const {data,error}=await db.from('bookmarks').select('post_id').eq('user_id',currentUser.id);if(error){notify('Bookmarks could not be loaded: '+error.message);return}savedIds=new Set((data||[]).map(x=>x.post_id));await render()}
-async function loadNotifications(){if(!currentUser)return;const {data,error}=await db.from('notifications').select('id,kind,created_at,read_at,actor_id,profiles!notifications_actor_id_fkey(username,display_name)').order('created_at',{ascending:false}).limit(30);if(error){$('notificationFeed').innerHTML='<div class="empty">'+safe(error.message)+'</div>';return}const rows=data||[];$('notificationFeed').innerHTML=rows.map(n=>'<div class="card notification '+(n.read_at?'':'unread')+'"><b>'+(n.profiles?.display_name||n.profiles?.username||'Someone')+'</b> '+(n.kind==='like'?'liked your post':n.kind==='comment'?'commented on your post':'started following you')+'<small>'+new Date(n.created_at).toLocaleString()+'</small></div>').join('')||'<div class="empty">No notifications yet. Likes, comments and new followers will show up here.</div>';const unread=rows.filter(n=>!n.read_at).map(n=>n.id);if(unread.length){const {error:markError}=await db.from('notifications').update({read_at:new Date().toISOString()}).in('id',unread);if(markError)notify('Could not mark notifications as read.')}}
+async function loadNotifications(){if(!currentUser)return;const {data,error}=await db.from('notifications').select('id,kind,created_at,read_at,actor_id,profiles!notifications_actor_id_fkey(username,display_name)').order('created_at',{ascending:false}).limit(30);if(error){$('notificationFeed').innerHTML='<div class="empty">'+safe(error.message)+'</div>';return}const rows=data||[];$('notificationFeed').innerHTML=rows.map(n=>'<div class="card notification '+(n.read_at?'':'unread')+'"><b>'+safe(n.profiles?.display_name||n.profiles?.username||'Someone')+'</b> '+(n.kind==='like'?'liked your post':n.kind==='comment'?'commented on your post':'started following you')+'<small>'+new Date(n.created_at).toLocaleString()+'</small></div>').join('')||'<div class="empty">No notifications yet. Likes, comments and new followers will show up here.</div>';const unread=rows.filter(n=>!n.read_at).map(n=>n.id);if(unread.length){const {error:markError}=await db.from('notifications').update({read_at:new Date().toISOString()}).in('id',unread);if(markError)notify('Could not mark notifications as read.')}}
 async function loadPosts(){
  const {data,error}=await db.from('posts').select('id,user_id,content,media_path,music_path,created_at,profiles!posts_user_id_fkey(username,display_name)').order('created_at',{ascending:false}).limit(50);if(error)throw error;posts=data||[];
  const ids=posts.map(p=>p.id);likeCounts={};commentCounts={};likedIds=new Set();commentsByPost={};
@@ -290,13 +290,27 @@ async function openDM(id){
  await loadDMConversation();
  await loadDMInbox();
 }
+let dmOldestAt=null,dmHasOlder=false,dmLoadingOlder=false;
+async function loadOlderDM(){
+ if(!activeDMId||!currentUser||!dmOldestAt||dmLoadingOlder||!dmHasOlder)return;
+ dmLoadingOlder=true;const before=dmOldestAt;
+ const {data,error}=await db.from('messages').select('id,sender_id,recipient_id,content,read_at,created_at').or('and(sender_id.eq.'+currentUser.id+',recipient_id.eq.'+activeDMId+'),and(sender_id.eq.'+activeDMId+',recipient_id.eq.'+currentUser.id+')').lt('created_at',before).order('created_at',{ascending:false}).limit(100);
+ dmLoadingOlder=false;if(error)return notify(error.message);
+ const older=(data||[]).reverse();if(!older.length){dmHasOlder=false;return}
+ dmOldestAt=older[0].created_at;dmHasOlder=data.length===100;
+ const box=$('dmMessages'),marker=box.querySelector('.dm-load-older');if(marker)marker.remove();
+ const html=older.map(m=>{const mine=m.sender_id===currentUser.id;return '<div class="dm-bubble '+(mine?'mine':'')+'"><p>'+safe(m.content)+'</p><small>'+safe(dmTime(m.created_at))+(mine&&m.read_at?' · Seen':'')+'</small>'+(!mine?'<button class="secondary" onclick="reportDMMessage(\''+m.id+'\',\''+m.sender_id+'\')">Report</button>':'')+'</div>'}).join('');
+ box.insertAdjacentHTML('afterbegin',html);if(dmHasOlder)box.insertAdjacentHTML('afterbegin','<button class="secondary dm-load-older" onclick="loadOlderDM()">Load older messages</button>');
+}
 async function loadDMConversation(){
  if(!activeDMId||!currentUser)return;
- const {data,error}=await db.from('messages').select('id,sender_id,recipient_id,content,read_at,created_at').or('and(sender_id.eq.'+currentUser.id+',recipient_id.eq.'+activeDMId+'),and(sender_id.eq.'+activeDMId+',recipient_id.eq.'+currentUser.id+')').order('created_at',{ascending:true}).limit(100);
- const box=$('dmMessages');if(error){box.innerHTML='<div class="empty">'+safe(error.message)+'</div>';return}
- box.innerHTML=(data||[]).map(m=>{const mine=m.sender_id===currentUser.id;return '<div class="dm-bubble '+(mine?'mine':'')+'"><p>'+safe(m.content)+'</p><small>'+safe(dmTime(m.created_at))+(mine&&m.read_at?' · Seen':'')+'</small>'+(!mine?'<button class="secondary" onclick="reportDMMessage(\''+m.id+'\',\''+m.sender_id+'\')">Report</button>':'')+'</div>'}).join('')||'<div class="empty">No messages yet. Say hello!</div>';
+ const box=$('dmMessages');
+ const {data,error}=await db.from('messages').select('id,sender_id,recipient_id,content,read_at,created_at').or('and(sender_id.eq.'+currentUser.id+',recipient_id.eq.'+activeDMId+'),and(sender_id.eq.'+activeDMId+',recipient_id.eq.'+currentUser.id+')').order('created_at',{ascending:false}).limit(100);
+ if(error){box.innerHTML='<div class="empty">'+safe(error.message)+'</div>';return}
+ const rows=(data||[]).reverse();dmOldestAt=rows[0]?.created_at||null;dmHasOlder=(data||[]).length===100;
+ box.innerHTML=(dmHasOlder?'<button class="secondary dm-load-older" onclick="loadOlderDM()">Load older messages</button>':'')+rows.map(m=>{const mine=m.sender_id===currentUser.id;return '<div class="dm-bubble '+(mine?'mine':'')+'"><p>'+safe(m.content)+'</p><small>'+safe(dmTime(m.created_at))+(mine&&m.read_at?' · Seen':'')+'</small>'+(!mine?'<button class="secondary" onclick="reportDMMessage(\''+m.id+'\',\''+m.sender_id+'\')">Report</button>':'')+'</div>'}).join('')||'<div class="empty">No messages yet. Say hello!</div>';
  box.scrollTop=box.scrollHeight;
- const unread=(data||[]).filter(m=>m.sender_id===activeDMId&&m.recipient_id===currentUser.id&&!m.read_at).map(m=>m.id);
+ const unread=rows.filter(m=>m.sender_id===activeDMId&&m.recipient_id===currentUser.id&&!m.read_at).map(m=>m.id);
  if(unread.length){await db.from('messages').update({read_at:new Date().toISOString()}).in('id',unread);loadDMInbox()}
 }
 async function sendDM(event){
@@ -395,17 +409,31 @@ async function loadCommunityMembers(id){
  el.innerHTML='Members ('+ids.length+'): '+ids.map(uid=>'@'+safe(map[uid]?.username||'member')+(uid===currentUser.id?' (you)':'')).join(', ');
  el.innerHTML+=' <span>· Creator controls:</span> '+ids.filter(uid=>uid!==currentUser.id).map(uid=>'<button class="act" onclick="removeCommunityMember(\''+id+'\',\''+uid+'\')">Remove @'+safe(map[uid]?.username||'member')+'</button>').join('');
 }
+let communityOldestAt=null,communityHasOlder=false,communityLoadingOlder=false;
+async function loadOlderCommunityMessages(){
+ const id=activeCommunityId,box=$('communityMessages');if(!id||!box||!communityOldestAt||communityLoadingOlder||!communityHasOlder)return;
+ communityLoadingOlder=true;const before=communityOldestAt;
+ const {data,error}=await db.from('community_messages').select('id,user_id,content,created_at').eq('community_id',id).lt('created_at',before).order('created_at',{ascending:false}).limit(100);
+ communityLoadingOlder=false;if(error)return notify(error.message);
+ const older=(data||[]).reverse();if(!older.length){communityHasOlder=false;return}
+ communityOldestAt=older[0].created_at;communityHasOlder=data.length===100;
+ const ids=[...new Set(older.map(x=>x.user_id))];let profiles=[];
+ if(ids.length){const p=await db.from('profiles').select('id,username').in('id',ids);profiles=p.data||[]}
+ const map=Object.fromEntries(profiles.map(x=>[x.id,x])),creator=communityRows.find(x=>x.id===id)?.created_by===currentUser.id;
+ const html=older.map(m=>'<div class="community-message '+(m.user_id===currentUser.id?'mine':'')+'"><small>@'+safe(map[m.user_id]?.username||'member')+' · '+new Date(m.created_at).toLocaleString()+(creator&&m.user_id!==currentUser.id?' <button class="act" onclick="deleteCommunityMessage(\''+m.id+'\')">Remove</button>':'')+'</small><p>'+safe(m.content)+'</p></div>').join('');
+ const marker=box.querySelector('.community-load-older');if(marker)marker.remove();box.insertAdjacentHTML('afterbegin',html);
+ if(communityHasOlder)box.insertAdjacentHTML('afterbegin','<button class="secondary community-load-older" onclick="loadOlderCommunityMessages()">Load older messages</button>');
+}
 async function loadCommunityMessages(id){
  const box=$('communityMessages');if(!box||activeCommunityId!==id)return;
- const {data,error}=await db.from('community_messages').select('id,user_id,content,created_at').eq('community_id',id).order('created_at',{ascending:true}).limit(100);
+ const {data,error}=await db.from('community_messages').select('id,user_id,content,created_at').eq('community_id',id).order('created_at',{ascending:false}).limit(100);
  if(error){box.innerHTML='<div class="empty">'+safe(error.message)+'</div>';return}
- const ids=[...new Set((data||[]).map(x=>x.user_id))];let profiles=[];
- if(ids.length){const p=await db.from('profiles').select('id,username,display_name').in('id',ids);profiles=p.data||[]}
- const map=Object.fromEntries(profiles.map(x=>[x.id,x]));
- box.innerHTML=(data||[]).map(m=>{
-  const mine=m.user_id===currentUser.id,creator=communityRows.find(x=>x.id===id)?.created_by===currentUser.id,who=map[m.user_id]?.username||'member';
-  return '<div class="community-message '+(mine?'mine':'')+'"><small>@'+safe(who)+' · '+new Date(m.created_at).toLocaleString()+(creator&&!mine?' <button class="act" onclick="deleteCommunityMessage(\''+m.id+'\')">Remove</button>':'')+'</small><p>'+safe(m.content)+'</p></div>';
- }).join('')||'<div class="empty">No messages yet. Start the conversation!</div>';box.scrollTop=box.scrollHeight;
+ const rows=(data||[]).reverse();communityOldestAt=rows[0]?.created_at||null;communityHasOlder=(data||[]).length===100;
+ const ids=[...new Set(rows.map(x=>x.user_id))];let profiles=[];
+ if(ids.length){const p=await db.from('profiles').select('id,username').in('id',ids);profiles=p.data||[]}
+ const map=Object.fromEntries(profiles.map(x=>[x.id,x])),creator=communityRows.find(x=>x.id===id)?.created_by===currentUser.id;
+ box.innerHTML=(communityHasOlder?'<button class="secondary community-load-older" onclick="loadOlderCommunityMessages()">Load older messages</button>':'')+rows.map(m=>'<div class="community-message '+(m.user_id===currentUser.id?'mine':'')+'"><small>@'+safe(map[m.user_id]?.username||'member')+' · '+new Date(m.created_at).toLocaleString()+(creator&&m.user_id!==currentUser.id?' <button class="act" onclick="deleteCommunityMessage(\''+m.id+'\')">Remove</button>':'')+'</small><p>'+safe(m.content)+'</p></div>').join('')||'<div class="empty">No messages yet. Start the conversation!</div>';
+ box.scrollTop=box.scrollHeight;
 }
 async function sendCommunityMessage(event){
  event.preventDefault();const input=$('communityMessageInput'),content=input?.value.trim(),id=activeCommunityId;if(!content||!id)return;
