@@ -168,7 +168,7 @@ async function createPost(){
  const content=$('postText').value.trim();if(content.length>5000){notify('Posts can be up to 5,000 characters.');return}
  if(musicFile&&!photoFile){notify('Choose a photo to attach your music to.');return}if(!content&&!photoFile){notify('Write something or add a photo first.');return}
  if(!confirm('Before you publish: EVERY SocialSphere post is automatically and permanently deleted 7 days after it is published. Its photo, attached music, likes, comments and bookmarks are also deleted. This policy helps control storage usage and keep SocialSphere running smoothly. Continue publishing?'))return;
- const btn=$('shareBtn');btn.disabled=true;let uploadedPath=null,uploadedMusicPath=null;
+ const btn=$('shareBtn');btn.disabled=true;let uploadedPath=null,uploadedMusicPath=null,postCreated=false;
  try{
   let media_path=null;
   if(photoFile){
@@ -181,10 +181,10 @@ async function createPost(){
   }
   let music_path=null;
   if(musicFile){music_path=currentUser.id+'/'+crypto.randomUUID()+'.mp3';const {error:musicErr}=await db.storage.from('social-music').upload(music_path,musicFile,{contentType:'audio/mpeg',upsert:false});if(musicErr)throw musicErr;uploadedMusicPath=music_path}
-  const {error}=await db.from('posts').insert({user_id:currentUser.id,content,media_path,music_path});if(error)throw error;
+  const {error}=await db.from('posts').insert({user_id:currentUser.id,content,media_path,music_path});if(error)throw error;postCreated=true;
   $('postText').value='';$('photo').value='';$('music').value='';$('previewWrap').classList.add('hidden');$('preview').removeAttribute('src');$('musicPreviewWrap').classList.add('hidden');$('musicPreview').removeAttribute('src');$('musicInfo').textContent='';photoFile=null;musicFile=null;musicDuration=0;
   await loadPosts();notify('Your post is now in the SocialSphere database!');
- }catch(e){if(uploadedPath)await db.storage.from('social-media').remove([uploadedPath]);if(uploadedMusicPath)await db.storage.from('social-music').remove([uploadedMusicPath]);notify(e.message||'Could not publish post.')}
+ }catch(e){if(!postCreated){if(uploadedPath)await db.storage.from('social-media').remove([uploadedPath]);if(uploadedMusicPath)await db.storage.from('social-music').remove([uploadedMusicPath]);notify(e.message||'Could not publish post.')}else{notify('Your post was published, but the feed could not refresh. Please refresh the page. '+(e.message||''))}}
  finally{btn.disabled=false}
 }
 async function likePost(id){if(!currentUser){notify('Sign in to like posts.');return}const existing=likedIds.has(id);const r=existing?await db.from('likes').delete().eq('post_id',id).eq('user_id',currentUser.id):await db.from('likes').insert({post_id:id,user_id:currentUser.id});if(r.error){notify(r.error.message);return}if(existing)likedIds.delete(id);else likedIds.add(id);likeCounts[id]=Math.max(0,(likeCounts[id]||0)+(existing?-1:1));await render();notify(existing?'Like removed':'Post liked')}
