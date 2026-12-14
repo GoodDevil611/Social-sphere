@@ -181,6 +181,7 @@ async function pickPhoto(e){
 }
 async function pickMusic(e){
  const f=e.target.files?.[0];if(!f)return;
+ if(!photoFile){notify('Add a photo first, then attach music if you want.');e.target.value='';return}
  if(f.type!=='audio/mpeg'&&!/\.mp3$/i.test(f.name)){notify('Choose an MP3 audio file.');e.target.value='';return}
  if(f.size>10*1024*1024){notify('Music files must be 10 MB or smaller.');e.target.value='';return}
  try{
@@ -218,7 +219,8 @@ function clearPhoto(resetInput=true){
  if($('preview')?.src)URL.revokeObjectURL($('preview').src);
  photoFile=null;if($('preview')){$('preview').removeAttribute('src');$('preview').classList.add('hidden')}
  $('previewWrap')?.classList.add('hidden');if($('photoFileName'))$('photoFileName').textContent='Photo selected';
- if(!musicFile){$('musicPickLabel')?.setAttribute('aria-disabled','true');$('musicAttachHint').textContent='Add a photo first to attach music.'}
+ if(musicFile)clearMusic();
+ $('musicPickLabel')?.setAttribute('aria-disabled','true');$('musicAttachHint').textContent='Add a photo first to attach music.'
 }
 function clearMusic(resetInput=true){
  if(resetInput&&$('music'))$('music').value='';
@@ -245,7 +247,7 @@ async function createPost(){
   if(musicFile){music_path=currentUser.id+'/'+crypto.randomUUID()+'.mp3';const {error:musicErr}=await db.storage.from('social-music').upload(music_path,musicFile,{contentType:'audio/mpeg',upsert:false});if(musicErr)throw musicErr;uploadedMusicPath=music_path}
   const {error}=await db.from('posts').insert({user_id:currentUser.id,content,media_path,music_path});if(error)throw error;postCreated=true;
   $('postText').value='';clearPhoto();clearMusic();updateComposerCount();
-  await loadPosts();notify('Your post is now in the SocialSphere database!');
+  await loadPosts();notify('Your post is live!');
  }catch(e){if(!postCreated){if(uploadedPath)await db.storage.from('social-media').remove([uploadedPath]);if(uploadedMusicPath)await db.storage.from('social-music').remove([uploadedMusicPath]);notify(e.message||'Could not publish post.')}else{notify('Your post was published, but the feed could not refresh. Please refresh the page. '+(e.message||''))}}
  finally{btn.disabled=false}
 }
